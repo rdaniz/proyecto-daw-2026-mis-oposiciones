@@ -1,15 +1,12 @@
-import { db } from '../../../prisma/db'
-import { requireAuth } from '../../utils/auth'
+import { db } from '../../../../prisma/db'
+import { requireAuth } from '../../../utils/auth'
 
-// Editar una ficha concreta por su id, solo si pertenece al usuario autenticado o si el usuario es admin
-
-/* Manejador HTTP para PUT /api/fichas/:id.
-   Actualiza título, URL o descripción de una ficha tras validar datos y permisos. */
+/* Manejador HTTP para PUT /api/v1/fichas/:id.
+   Actualiza título, URL o descripción de una ficha tras validar datos y permisos.
+   Las fichas en estado "eliminado" no pueden ser editadas por usuarios estándar. */
 export default defineEventHandler(async (event) => {
-  // Verifica la sesión mediante JWT
   const authUser = requireAuth(event)
 
-  // Lee y valida el parámetro dinámico "id"
   const idParam = getRouterParam(event, 'id')
   const fichaId = Number(idParam)
   if (!idParam || !Number.isInteger(fichaId) || fichaId <= 0) {
@@ -19,11 +16,9 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // Lee los datos enviados en el cuerpo JSON
   const body = await readBody(event)
   const { titulo, url, descripcion } = body || {}
 
-  // Comprueba que título y URL existan y no estén vacíos
   if (!titulo || !String(titulo).trim() || !url || !String(url).trim()) {
     throw createError({
       statusCode: 400,
@@ -37,7 +32,6 @@ export default defineEventHandler(async (event) => {
     ? String(descripcion).trim()
     : null
 
-  // Valida que la URL empiece por http:// o https://
   if (!/^https?:\/\//i.test(urlLimpia)) {
     throw createError({
       statusCode: 400,
@@ -45,7 +39,6 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // Accede a la colección de fichas en el esquema public
   const fichasCol = db.orm.public?.fichas
   if (!fichasCol) {
     throw createError({
@@ -54,7 +47,6 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // Comprueba que la ficha exista
   const fichaExistente = await fichasCol.where({ id: fichaId }).first()
   if (!fichaExistente) {
     throw createError({
@@ -71,7 +63,14 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // Actualiza los campos editables en PostgreSQL
+  // Si está en estado "eliminado", solo el administrador puede modificarla
+  if (fichaExistente.estado === 'eliminado' && authUser.role !== 'admin') {
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'Ficha no encontrada'
+    })
+  }
+
   const fichaActualizada = await fichasCol
     .where({ id: fichaId })
     .update({

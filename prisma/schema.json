@@ -20,6 +20,42 @@
   "domain": {
     "namespaces": {
       "public": {
+        "enum": {
+          "EstadoFicha": {
+            "codecId": "pg/text@1",
+            "members": [
+              {
+                "name": "sin_cambios",
+                "value": "sin_cambios"
+              },
+              {
+                "name": "con_cambios",
+                "value": "con_cambios"
+              },
+              {
+                "name": "error",
+                "value": "error"
+              },
+              {
+                "name": "eliminado",
+                "value": "eliminado"
+              }
+            ]
+          },
+          "RolUsuario": {
+            "codecId": "pg/text@1",
+            "members": [
+              {
+                "name": "user",
+                "value": "user"
+              },
+              {
+                "name": "admin",
+                "value": "admin"
+              }
+            ]
+          }
+        },
         "models": {
           "fichas": {
             "fields": {
@@ -45,6 +81,12 @@
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
+                },
+                "valueSet": {
+                  "entityKind": "enum",
+                  "entityName": "EstadoFicha",
+                  "namespaceId": "public",
+                  "plane": "domain"
                 }
               },
               "id": {
@@ -280,6 +322,12 @@
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
+                },
+                "valueSet": {
+                  "entityKind": "enum",
+                  "entityName": "RolUsuario",
+                  "namespaceId": "public",
+                  "plane": "domain"
                 }
               }
             },
@@ -341,6 +389,13 @@
         "entries": {
           "table": {
             "fichas": {
+              "checks": [
+                {
+                  "expression": "\"estado\" IN ('sin_cambios', 'con_cambios', 'error', 'eliminado')",
+                  "name": "fichas_estado_check_35e86839",
+                  "prefix": "fichas_estado_check"
+                }
+              ],
               "columns": {
                 "creacion_dt": {
                   "codecId": "pg/timestamptz-date@1",
@@ -366,7 +421,13 @@
                     "kind": "literal",
                     "value": "sin_cambios"
                   },
-                  "nullable": false
+                  "nullable": false,
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "EstadoFicha",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
                 },
                 "id": {
                   "codecId": "pg/int4@1",
@@ -514,6 +575,13 @@
               "uniques": []
             },
             "usuarios": {
+              "checks": [
+                {
+                  "expression": "\"role\" IN ('user', 'admin')",
+                  "name": "usuarios_role_check_5b6d1a59",
+                  "prefix": "usuarios_role_check"
+                }
+              ],
               "columns": {
                 "apellido_1": {
                   "codecId": "pg/text@1",
@@ -568,7 +636,13 @@
                     "kind": "literal",
                     "value": "user"
                   },
-                  "nullable": false
+                  "nullable": false,
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "RolUsuario",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
                 }
               },
               "foreignKeys": [],
@@ -586,13 +660,31 @@
                 }
               ]
             }
+          },
+          "valueSet": {
+            "EstadoFicha": {
+              "kind": "valueSet",
+              "values": [
+                "sin_cambios",
+                "con_cambios",
+                "error",
+                "eliminado"
+              ]
+            },
+            "RolUsuario": {
+              "kind": "valueSet",
+              "values": [
+                "user",
+                "admin"
+              ]
+            }
           }
         },
         "id": "public",
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "50d2c4dfc195a552ec88cc2c5414d65f562e22b5c3d7f97961eebd8c8e05ca31"
+    "storageHash": "5a3b42f6fd86d44400535b3070f31518405efce79dd85fb2df417c89da60a505"
   },
   "capabilities": {
     "postgres": {

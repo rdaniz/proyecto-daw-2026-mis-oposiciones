@@ -1,16 +1,12 @@
-import { db } from '../../../prisma/db'
-import { requireAuth } from '../../utils/auth'
+import { db } from '../../../../prisma/db'
+import { requireAuth } from '../../../utils/auth'
 
-// Eliminar una ficha concreta por su id, solo si pertenece al usuario autenticado o si el usuario es admin
-
-/* Manejador HTTP para DELETE /api/fichas/:id.
-   Elimina la ficha y, por configuración relacional en cascada (onDelete: Cascade),
-   también borra sus revisiones asociadas en PostgreSQL. */
+/* Manejador HTTP para DELETE /api/v1/fichas/:id.
+   Aplica borrado lógico (soft delete): cambia el estado de la ficha a "eliminado"
+   para mantener la trazabilidad y el histórico de revisiones en PostgreSQL. */
 export default defineEventHandler(async (event) => {
-  // Verifica la sesión mediante JWT
   const authUser = requireAuth(event)
 
-  // Lee y valida el parámetro dinámico "id"
   const idParam = getRouterParam(event, 'id')
   const fichaId = Number(idParam)
   if (!idParam || !Number.isInteger(fichaId) || fichaId <= 0) {
@@ -20,7 +16,6 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // Accede a la colección de fichas en el esquema public
   const fichasCol = db.orm.public?.fichas
   if (!fichasCol) {
     throw createError({
@@ -29,9 +24,9 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // Comprueba que la ficha exista antes de intentar borrarla
+  // Comprueba que la ficha exista y no esté ya marcada como eliminada
   const fichaExistente = await fichasCol.where({ id: fichaId }).first()
-  if (!fichaExistente) {
+  if (!fichaExistente || fichaExistente.estado === 'eliminado') {
     throw createError({
       statusCode: 404,
       statusMessage: 'Ficha no encontrada'
@@ -46,11 +41,14 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // Elimina la ficha en PostgreSQL
-  await fichasCol.where({ id: fichaId }).delete()
+  // Borrado lógico: actualiza el estado a "eliminado" sin destruir el registro
+  await fichasCol
+    .where({ id: fichaId })
+    .update({ estado: 'eliminado' })
 
   return {
     deleted: true,
-    id: fichaId
+    id: fichaId,
+    estado: 'eliminado'
   }
 })

@@ -1,5 +1,5 @@
-import { db } from '../../../prisma/db'
-import { signToken, verifyPassword } from '../../utils/auth'
+import { db } from '../../../../prisma/db'
+import { signToken, verifyPassword } from '../../../utils/auth'
 
 /*defineEventHandler es la función principal para crear un manejador de peticiones HTTP (event handler) en el backend en Nuxt.
 Cuando se crea un archivo dentro de server/api/ o server/routes/ en Nuxt se exporta por defecto el resultado de defineEventHandler(async (event) => { ... }). */

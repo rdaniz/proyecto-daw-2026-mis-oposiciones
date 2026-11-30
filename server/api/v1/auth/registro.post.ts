@@ -1,5 +1,5 @@
-import { db } from '../../../prisma/db'
-import { hashPassword } from '../../utils/auth'
+import { db } from '../../../../prisma/db'
+import { hashPassword } from '../../../utils/auth'
 
 export default defineEventHandler(async (event) => {
   // Lee el cuerpo JSON enviado en la petición POST

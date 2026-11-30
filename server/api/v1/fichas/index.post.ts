@@ -1,7 +1,7 @@
-import { db } from '../../../prisma/db'
-import { requireAuth } from '../../utils/auth'
+import { db } from '../../../../prisma/db'
+import { requireAuth } from '../../../utils/auth'
 
-/* Manejador HTTP para POST /api/fichas.
+/* Manejador HTTP para POST /api/v1/fichas.
    Permite a cualquier usuario autenticado registrar una nueva convocatoria en seguimiento. */
 export default defineEventHandler(async (event) => {
   // Verifica la sesión del usuario mediante JWT y extrae su id y rol

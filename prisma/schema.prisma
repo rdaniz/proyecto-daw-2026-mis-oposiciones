@@ -1,14 +1,31 @@
 // use prisma-8
 
+// Se definen los roles de usuario y los estados de ficha para acotar los valores permitidos
+// y dar tipado estricto en el esquema.
+// Al sincronizar con PostgreSQL, se aplican como restricciones CHECK en las tablas
+// (en DBeaver se consultan en Tablas -> usuarios/fichas -> Restricciones).
+
+enum RolUsuario {
+  user
+  admin
+}
+
+enum EstadoFicha {
+  sin_cambios
+  con_cambios
+  error
+  eliminado
+}
+
 model usuarios {
-  id            Int       @id @default(autoincrement())
-  email         String    @unique
+  id            Int        @id @default(autoincrement())
+  email         String     @unique
   password_hash String
   nombre        String
   apellido_1    String
   apellido_2    String?
-  role          String    @default("user")
-  creacion_dt   DateTime  @default(now())
+  role          RolUsuario @default(user)
+  creacion_dt   DateTime   @default(now())
 
   // Relación 1:N -> Un usuario gestiona varias fichas
   fichas        fichas[]
@@ -20,7 +37,7 @@ model fichas {
   titulo          String
   url             String
   descripcion     String?
-  estado          String       @default("sin_cambios")
+  estado          EstadoFicha  @default(sin_cambios)
   last_checked_at DateTime?
   creacion_dt     DateTime     @default(now())
 

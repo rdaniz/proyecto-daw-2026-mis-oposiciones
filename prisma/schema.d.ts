@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'50d2c4dfc195a552ec88cc2c5414d65f562e22b5c3d7f97961eebd8c8e05ca31'>;
+  StorageHashBase<'5a3b42f6fd86d44400535b3070f31518405efce79dd85fb2df417c89da60a505'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2'>;
@@ -269,7 +269,21 @@ type DefaultLiteralValue<CodecId extends string, Encoded> = CodecId extends keyo
   : Encoded;
 type ParameterizedOutputTypeFunctions = PgParameterizedOutputTypes;
 
-type FieldTypeOverrides = {};
+type FieldTypeOverrides = {
+  readonly public: {
+    readonly models: {
+      readonly fichas: {
+        readonly estado: {
+          readonly output: 'sin_cambios' | 'con_cambios' | 'error' | 'eliminado';
+          readonly input: 'sin_cambios' | 'con_cambios' | 'error' | 'eliminado';
+        };
+      };
+      readonly usuarios: {
+        readonly role: { readonly output: 'user' | 'admin'; readonly input: 'user' | 'admin' };
+      };
+    };
+  };
+};
 export type FieldOutputTypes = FieldTypesFromDomain<
   ContractBase['domain']['namespaces'],
   CodecTypes,
@@ -286,7 +300,19 @@ export type FieldInputTypes = FieldTypesFromDomain<
   'input',
   ContractBase['storage']['namespaces']
 >;
-type ColumnTypeOverrides = {};
+type ColumnTypeOverrides = {
+  readonly public: {
+    readonly fichas: {
+      readonly estado: {
+        readonly output: 'sin_cambios' | 'con_cambios' | 'error' | 'eliminado';
+        readonly input: 'sin_cambios' | 'con_cambios' | 'error' | 'eliminado';
+      };
+    };
+    readonly usuarios: {
+      readonly role: { readonly output: 'user' | 'admin'; readonly input: 'user' | 'admin' };
+    };
+  };
+};
 export type StorageColumnTypes = ColumnTypesFromStorage<
   ContractBase['storage'],
   CodecTypes,
@@ -576,6 +602,16 @@ type ContractBase = Omit<
               foreignKeys: readonly [];
             };
           };
+          readonly valueSet: {
+            readonly EstadoFicha: {
+              readonly kind: 'valueSet';
+              readonly values: readonly ['sin_cambios', 'con_cambios', 'error', 'eliminado'];
+            };
+            readonly RolUsuario: {
+              readonly kind: 'valueSet';
+              readonly values: readonly ['user', 'admin'];
+            };
+          };
         };
       };
     };
@@ -795,6 +831,36 @@ type ContractBase = Omit<
               };
             };
           };
+        };
+        readonly enum: {
+          readonly EstadoFicha: {
+            readonly codecId: 'pg/text@1';
+            readonly members: readonly [
+              { readonly name: 'sin_cambios'; readonly value: 'sin_cambios' },
+              { readonly name: 'con_cambios'; readonly value: 'con_cambios' },
+              { readonly name: 'error'; readonly value: 'error' },
+              { readonly name: 'eliminado'; readonly value: 'eliminado' },
+            ];
+          };
+          readonly RolUsuario: {
+            readonly codecId: 'pg/text@1';
+            readonly members: readonly [
+              { readonly name: 'user'; readonly value: 'user' },
+              { readonly name: 'admin'; readonly value: 'admin' },
+            ];
+          };
+        };
+        readonly enumMemberTypes?: {
+          readonly EstadoFicha: readonly [
+            { readonly name: 'sin_cambios'; readonly value: 'sin_cambios' },
+            { readonly name: 'con_cambios'; readonly value: 'con_cambios' },
+            { readonly name: 'error'; readonly value: 'error' },
+            { readonly name: 'eliminado'; readonly value: 'eliminado' },
+          ];
+          readonly RolUsuario: readonly [
+            { readonly name: 'user'; readonly value: 'user' },
+            { readonly name: 'admin'; readonly value: 'admin' },
+          ];
         };
       };
     };
