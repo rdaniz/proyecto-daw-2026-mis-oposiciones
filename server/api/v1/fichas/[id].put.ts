@@ -32,6 +32,7 @@ export default defineEventHandler(async (event) => {
     ? String(descripcion).trim()
     : null
 
+  // Validar que la URL comience por http:// o https://
   if (!/^https?:\/\//i.test(urlLimpia)) {
     throw createError({
       statusCode: 400,
