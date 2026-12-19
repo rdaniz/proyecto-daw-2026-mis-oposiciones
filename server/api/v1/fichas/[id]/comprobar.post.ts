@@ -10,42 +10,21 @@ type RevisionRow = {
   creacion_dt: Date | string
 }
 
+/* Obtener la última revisión registrada de una ficha, ordenando por fecha y desempatando por id. */
 async function obtenerUltimaRevision(
   revisionesCol: NonNullable<typeof db.orm.public>['revisiones'],
   fichaId: number
 ): Promise<RevisionRow | undefined> {
-  const baseQuery = revisionesCol.where({ ficha_id: fichaId })
+  const rows = await revisionesCol.where({ ficha_id: fichaId }).all()
+  if (!rows.length) return undefined
 
-  // Intenta ordenar y limitar a 1 fila en PostgreSQL antes de recurrir a .all()
-  const queryConOrden = baseQuery as unknown as {
-    orderBy?: (fn: (r: Record<string, { desc?: () => unknown } | undefined>) => unknown) => {
-      limit?: (n: number) => Promise<RevisionRow[]>
-      first?: () => Promise<RevisionRow | null | undefined>
-    }
-  }
-
-  if (typeof queryConOrden.orderBy === 'function') {
-    try {
-      const ordered = queryConOrden.orderBy((r) => r.creacion_dt?.desc?.())
-      if (typeof ordered.limit === 'function') {
-        const rows = await ordered.limit(1)
-        return rows[0]
-      }
-      if (typeof ordered.first === 'function') {
-        const row = await ordered.first()
-        return row ?? undefined
-      }
-    } catch {
-      // Respaldo si el callback de ordenación no coincide en runtime
-    }
-  }
-
-  const rows = await baseQuery.all()
-  return [...rows].sort(
-    (a, b) => new Date(b.creacion_dt).getTime() - new Date(a.creacion_dt).getTime()
-  )[0]
+  return [...rows].sort((a, b) => {
+    const diffTiempo = new Date(b.creacion_dt).getTime() - new Date(a.creacion_dt).getTime()
+    return diffTiempo !== 0 ? diffTiempo : b.id - a.id
+  })[0]
 }
 
+/* Guardar una nueva revisión y actualizar el estado y la fecha de comprobación de la ficha. */
 async function guardarRevisionYEstado(params: {
   fichaId: number
   linksJson: Array<{ url: string; texto: string }> | []
@@ -55,6 +34,7 @@ async function guardarRevisionYEstado(params: {
   const fichasCol = db.orm.public!.fichas
   const revisionesCol = db.orm.public!.revisiones
 
+  // Crear primero la revisión para disponer de su id antes de actualizar la ficha
   const revisionCreada = await revisionesCol.create({
     ficha_id: params.fichaId,
     links_json: params.linksJson
@@ -70,21 +50,21 @@ async function guardarRevisionYEstado(params: {
 
     return { revisionCreada, fichaActualizada }
   } catch (err) {
-    // Compensación: elimina la revisión recién creada si falla la actualización de la ficha
+    // Revertir la revisión creada si falla la actualización del estado de la ficha
     try {
       await revisionesCol.where({ id: revisionCreada.id }).delete()
     } catch {
-      // Evita ocultar el error original si la limpieza también falla
+      // Ignorar errores secundarios de limpieza para preservar el error original
     }
     throw err
   }
 }
 
-/* Manejador HTTP para POST /api/v1/fichas/[id]/comprobar.
-   Extrae los enlaces de una ficha, los compara con la última revisión y actualiza su estado. */
+/* Comprobar una ficha: extraer sus enlaces actuales, compararlos con la última revisión y persistir el resultado. */
 export default defineEventHandler(async (event) => {
   const authUser = requireAuth(event)
 
+  // Validar el identificador numérico del parámetro de ruta
   const idParam = getRouterParam(event, 'id')
   const fichaId = Number(idParam)
 
@@ -105,6 +85,7 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  // Verificar que la ficha pertenece al usuario autenticado y no está eliminada
   const ficha = await fichasCol
     .where({
       id: fichaId,
@@ -119,6 +100,7 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  // Consultar la revisión previa antes de raspar la URL y guardar la nueva
   const ultimaRevision = await obtenerUltimaRevision(revisionesCol, ficha.id)
 
   const resultado = await extraerEnlacesUrl(ficha.url)
@@ -142,6 +124,7 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  // Normalizar links_json para admitir tanto un array directo como un objeto con `items`
   const rawLinks: unknown = ultimaRevision?.links_json
   const rawItems = (rawLinks as { items?: unknown } | null)?.items
   const enlacesAnteriores = Array.isArray(rawLinks)
