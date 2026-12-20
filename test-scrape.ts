@@ -1,15 +1,15 @@
-// Fichero para probar la función de búsqueda de enlaces de una URL concreta (server/utils/scraper.ts) sin necesidad de montar un servidor completo
-
-// Ejecutar node --experimental-strip-types test-scrape.ts
-
+// Probar la extracción directa de scraper.ts y verificar el conteo de compararEnlaces.ts
+// Ejecutar con: node --experimental-strip-types test-scrape.ts
 
 import { extraerEnlacesUrl } from './server/utils/scraper.ts'
+import { compararEnlaces } from './server/utils/compararEnlaces.ts'
 
 async function main() {
-  // const res = await extraerEnlacesUrl('https://www.zaragoza.es/oferta/ofertaDetalle.jsp?id=1726')
-  const res = await extraerEnlacesUrl('http://localhost:3000/prueba-oposiciones.html')
+  const url = 'http://localhost:3000/prueba-oposiciones.html'
+  const res = await extraerEnlacesUrl(url)
+
   console.log('OK:', res.ok, '| Status:', res.statusCode, '| Total:', res.enlaces.length)
-  console.log('Primeros 200 enlaces:', res.enlaces.slice(0, 200))
+  console.log('Enlaces extraídos:', res.enlaces)
 }
 
 main()
