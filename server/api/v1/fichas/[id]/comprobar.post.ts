@@ -24,9 +24,10 @@ async function obtenerUltimaRevision(
   })[0]
 }
 
-/* Guardar una nueva revisión y actualizar el estado y la fecha de comprobación de la ficha. */
+/* Guardar una nueva revisión y actualizar la fecha de comprobación (y el estado solo si no está eliminada). */
 async function guardarRevisionYEstado(params: {
   fichaId: number
+  estadoActual: string
   linksJson: Array<{ url: string; texto: string }> | []
   nuevoEstado: 'sin_cambios' | 'con_cambios' | 'error'
   fechaComprobacion: Date
@@ -41,16 +42,21 @@ async function guardarRevisionYEstado(params: {
   })
 
   try {
+    const datosActualizar =
+      params.estadoActual === 'eliminado'
+        ? { last_checked_at: params.fechaComprobacion }
+        : {
+            estado: params.nuevoEstado,
+            last_checked_at: params.fechaComprobacion
+          }
+
     const fichaActualizada = await fichasCol
       .where({ id: params.fichaId })
-      .update({
-        estado: params.nuevoEstado,
-        last_checked_at: params.fechaComprobacion
-      })
+      .update(datosActualizar)
 
     return { revisionCreada, fichaActualizada }
   } catch (err) {
-    // Revertir la revisión creada si falla la actualización del estado de la ficha
+    // Revertir la revisión creada si falla la actualización de la ficha
     try {
       await revisionesCol.where({ id: revisionCreada.id }).delete()
     } catch {
@@ -85,18 +91,31 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // Verificar que la ficha pertenece al usuario autenticado y no está eliminada
+  // Buscar la ficha por id
   const ficha = await fichasCol
-    .where({
-      id: fichaId,
-      usuario_id: authUser.id
-    })
+    .where({ id: fichaId })
     .first()
 
-  if (!ficha || ficha.estado === 'eliminado') {
+  if (!ficha) {
     throw createError({
       statusCode: 404,
       statusMessage: 'Ficha no encontrada'
+    })
+  }
+
+  // Ocultar fichas eliminadas a usuarios estándar (incluidas las ajenas) para no filtrar su existencia
+  if (ficha.estado === 'eliminado' && authUser.role !== 'admin') {
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'Ficha no encontrada'
+    })
+  }
+
+  // Permitir la comprobación solo al propietario o a un administrador
+  if (ficha.usuario_id !== authUser.id && authUser.role !== 'admin') {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'No tienes permiso para comprobar esta ficha'
     })
   }
 
@@ -109,6 +128,7 @@ export default defineEventHandler(async (event) => {
   if (!resultado.ok) {
     const { revisionCreada, fichaActualizada } = await guardarRevisionYEstado({
       fichaId: ficha.id,
+      estadoActual: ficha.estado,
       linksJson: [],
       nuevoEstado: 'error',
       fechaComprobacion
@@ -116,7 +136,7 @@ export default defineEventHandler(async (event) => {
 
     return {
       ok: false,
-      estado: fichaActualizada?.estado ?? 'error',
+      estado: fichaActualizada?.estado ?? (ficha.estado === 'eliminado' ? 'eliminado' : 'error'),
       lastCheckedAt: fichaActualizada?.last_checked_at ?? fechaComprobacion,
       revisionId: revisionCreada.id,
       error: resultado.error ?? 'Error al comprobar la URL',
@@ -146,6 +166,7 @@ export default defineEventHandler(async (event) => {
 
   const { revisionCreada, fichaActualizada } = await guardarRevisionYEstado({
     fichaId: ficha.id,
+    estadoActual: ficha.estado,
     linksJson: linksJsonPayload,
     nuevoEstado,
     fechaComprobacion
@@ -153,7 +174,7 @@ export default defineEventHandler(async (event) => {
 
   return {
     ok: true,
-    estado: fichaActualizada?.estado ?? nuevoEstado,
+    estado: fichaActualizada?.estado ?? (ficha.estado === 'eliminado' ? 'eliminado' : nuevoEstado),
     lastCheckedAt: fichaActualizada?.last_checked_at ?? fechaComprobacion,
     revisionId: revisionCreada.id,
     totalEnlaces: resultado.enlaces.length,
