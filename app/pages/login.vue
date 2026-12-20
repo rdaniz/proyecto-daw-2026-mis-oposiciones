@@ -31,6 +31,8 @@ async function handleLogin() {
 
     localStorage.setItem('token', res.token)
     localStorage.setItem('user', JSON.stringify(res.user))
+    // Notifica a la cabecera que la sesión acaba de iniciarse.
+    window.dispatchEvent(new Event('auth-changed'))
 
     await navigateTo('/')
   } catch (err: any) {

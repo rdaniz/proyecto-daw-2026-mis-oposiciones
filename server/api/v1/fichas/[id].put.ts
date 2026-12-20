@@ -72,7 +72,7 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const fichaActualizada = await fichasCol
+const fichaActualizada = await fichasCol
     .where({ id: fichaId })
     .update({
       titulo: tituloLimpio,
@@ -80,7 +80,15 @@ export default defineEventHandler(async (event) => {
       descripcion: descripcionLimpia
     })
 
+  // Normaliza el resultado de update() por si el adaptador del ORM devuelve un array
+  // o undefined en lugar del objeto directo, asegurando siempre un objeto de ficha válido.
+  const filaActualizada = Array.isArray(fichaActualizada)
+    ? fichaActualizada[0]
+    : fichaActualizada
+
+  const fichaFinal = filaActualizada ?? (await fichasCol.where({ id: fichaId }).first())
+
   return {
-    ficha: fichaActualizada
+    ficha: fichaFinal
   }
 })
