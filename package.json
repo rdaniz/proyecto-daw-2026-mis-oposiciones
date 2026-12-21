@@ -28,6 +28,7 @@
     "@types/bcrypt": "^6.0.0",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.6.6",
-    "prisma": "^8.0.0-rc.35"
+    "prisma": "^8.0.0-rc.35",
+    "tsx": "^4.23.16"
   }
 }
