@@ -313,6 +313,10 @@ async function guardarFicha() {
     await cargarFichas()
   } catch (err: any) {
     errorMsg.value = err?.data?.statusMessage || err?.message || 'Error al guardar la ficha'
+    // Cierra la sesión si el token ha caducado o no es válido.
+    if (err?.statusCode === 401) {
+      cerrarSesion()
+    }
   }
 }
 
@@ -349,6 +353,11 @@ async function confirmarBorrado() {
     await cargarFichas()
   } catch (err: any) {
     errorMsg.value = err?.data?.statusMessage || err?.message || 'Error al eliminar la ficha'
+    // Cierra la sesión si el token ha caducado o no es válido.
+    if (err?.statusCode === 401) {
+      fichaAEliminar.value = null
+      cerrarSesion()
+    }
   }
 }
 

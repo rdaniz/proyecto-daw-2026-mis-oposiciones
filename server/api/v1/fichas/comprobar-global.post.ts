@@ -16,7 +16,9 @@ type ResultadoLoteItem = {
 }
 
 /* Comprueba en lote únicamente las fichas propias activas (estado !== 'eliminado') del usuario autenticado.
-   Para el rol admin también se limita a sus propias fichas; las ajenas solo se comprueban una a una. */
+   Para el rol admin también se limita a sus propias fichas; las ajenas solo se comprueban una a una.
+   No llama a comprobarFichaPorId porque el lote ya filtra las fichas propias activas en memoria
+   y evita repetir consultas por id ni acoplar la comprobación masiva a reglas de acceso individual. */
 export default defineEventHandler(async (event) => {
   const authUser = requireAuth(event)
 
