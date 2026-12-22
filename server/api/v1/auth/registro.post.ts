@@ -1,7 +1,7 @@
 import { db } from '../../../../prisma/db'
 import { hashPassword } from '../../../utils/auth'
 
-const EMAIL_REGEX = /^[a-z0-9._+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i
+const EMAIL_REGEX = /^[a-z0-9._%+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}$/i
 const PASSWORD_MIN_LENGTH = 8
 const PASSWORD_MAX_LENGTH = 72
 
