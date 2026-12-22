@@ -1,4 +1,11 @@
 <script setup lang="ts">
+interface UsuarioResumen {
+  id: number
+  nombre: string
+  apellido_1: string
+  email: string
+}
+
 interface Ficha {
   id: number
   usuario_id: number
@@ -8,6 +15,8 @@ interface Ficha {
   estado: string
   last_checked_at: string | null
   creacion_dt: string
+  usuario?: UsuarioResumen | null
+  usuario_nombre?: string | null
 }
 
 interface UsuarioSesion {
@@ -19,7 +28,6 @@ interface UsuarioSesion {
   role: string
 }
 
-// Define la estructura de cada ficha devuelta en el desglose del lote o de una comprobación.
 interface ResultadoFichaGlobal {
   fichaId: number
   titulo: string
@@ -33,14 +41,12 @@ interface ResultadoFichaGlobal {
   }
 }
 
-// Define la respuesta devuelta por POST /api/v1/fichas/comprobar-global.
 interface RespuestaComprobarGlobal {
   okCount: number
   failCount: number
   resultados: ResultadoFichaGlobal[]
 }
 
-// Define la respuesta devuelta por POST /api/v1/fichas/:id/comprobar.
 interface RespuestaComprobarFicha {
   ok: boolean
   estado: string
@@ -55,13 +61,14 @@ interface RespuestaComprobarFicha {
   }
 }
 
-// Define la respuesta devuelta por POST /api/v1/fichas/:id/marcar-vista.
 interface RespuestaMarcarVista {
   ok: boolean
   id: number
   estado: string
   ficha?: Ficha
 }
+
+type FiltroEstado = 'todas' | 'con_cambios' | 'sin_cambios' | 'error' | 'eliminado'
 
 const token = ref<string | null>(null)
 const user = ref<UsuarioSesion | null>(null)
@@ -70,33 +77,106 @@ const loading = ref(false)
 const errorMsg = ref('')
 const statusMsg = ref('')
 
-// Controla el estado de ejecución de la comprobación global en servidor.
+const filtroActivo = ref<FiltroEstado>('todas')
+const mostrarFormulario = ref(false)
+
 const comprobandoGlobal = ref(false)
-
-// Guarda el identificador de la ficha que se está comprobando de forma individual.
 const comprobandoId = ref<number | null>(null)
-
-// Guarda el identificador de la ficha que se está marcando como vista.
 const marcandoVistaId = ref<number | null>(null)
 
-// Almacena el desglose por ficha de la última comprobación global.
+// Para DESARROLLO - Depuración del desglose por ficha.
 const resultadosGlobal = ref<ResultadoFichaGlobal[]>([])
 
-// Define los campos del formulario para crear o editar una ficha.
 const editId = ref<number | null>(null)
 const titulo = ref('')
 const url = ref('')
 const descripcion = ref('')
 
-// Guarda la ficha seleccionada para confirmar el borrado lógico.
 const fichaAEliminar = ref<Ficha | null>(null)
 
-// Indica si hay alguna operación activa para bloquear acciones concurrentes.
+const esAdmin = computed(() => user.value?.role === 'admin')
+
 const hayOperacionActiva = computed(
   () => comprobandoGlobal.value || comprobandoId.value !== null || marcandoVistaId.value !== null
 )
 
-// Construye la cabecera de autenticación con el JWT almacenado.
+function ordenarFichas(lista: Ficha[]): Ficha[] {
+  const copia = [...lista]
+  if (esAdmin.value) {
+    return copia.sort((a, b) => {
+      if (a.usuario_id !== b.usuario_id) {
+        return a.usuario_id - b.usuario_id
+      }
+      return b.id - a.id
+    })
+  }
+  return copia.sort((a, b) => b.id - a.id)
+}
+
+function obtenerNombreUsuarioFicha(ficha: Ficha): string | null {
+  if (ficha.usuario) {
+    const nombreCompleto = [ficha.usuario.nombre, ficha.usuario.apellido_1]
+      .map((p) => p?.trim())
+      .filter((p): p is string => Boolean(p))
+      .join(' ')
+    if (nombreCompleto) return nombreCompleto
+    if (ficha.usuario.email) return ficha.usuario.email
+  }
+  if (ficha.usuario_nombre?.trim()) {
+    return ficha.usuario_nombre.trim()
+  }
+  return null
+}
+
+// Para admin, "Todas" incluye también las fichas eliminadas; para user, todas las fichas son propias.
+const fichasVisiblesBase = computed(() => ordenarFichas(fichas.value))
+
+const contadores = computed(() => ({
+  todas: fichasVisiblesBase.value.length,
+  con_cambios: fichasVisiblesBase.value.filter((f) => f.estado === 'con_cambios').length,
+  sin_cambios: fichasVisiblesBase.value.filter((f) => f.estado === 'sin_cambios').length,
+  error: fichasVisiblesBase.value.filter((f) => f.estado === 'error').length,
+  eliminado: fichasVisiblesBase.value.filter((f) => f.estado === 'eliminado').length
+}))
+
+const fichasFiltradas = computed(() => {
+  if (filtroActivo.value === 'eliminado') {
+    return fichasVisiblesBase.value.filter((f) => f.estado === 'eliminado')
+  }
+  if (filtroActivo.value === 'todas') {
+    return fichasVisiblesBase.value
+  }
+  return fichasVisiblesBase.value.filter((f) => f.estado === filtroActivo.value)
+})
+
+const ultimaRevisionTexto = computed(() => {
+  const fechas = fichas.value
+    .map((f) => f.last_checked_at)
+    .filter((d): d is string => Boolean(d))
+    .map((d) => new Date(d).getTime())
+    .filter((t) => !Number.isNaN(t))
+
+  if (!fechas.length) return 'Pendiente'
+  const maxTs = Math.max(...fechas)
+  return formatearFechaCorta(new Date(maxTs).toISOString())
+})
+
+function formatearFechaCorta(iso: string | null): string {
+  if (!iso) return 'Pendiente'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+
+  const ahora = new Date()
+  const mismaFecha =
+    date.getFullYear() === ahora.getFullYear() &&
+    date.getMonth() === ahora.getMonth() &&
+    date.getDate() === ahora.getDate()
+
+  const hora = date.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+  if (mismaFecha) return `hoy, ${hora}`
+  return `${date.toLocaleDateString('es-ES')}, ${hora}`
+}
+
 function getAuthHeaders(): Record<string, string> {
   if (!token.value) return {}
   return {
@@ -104,13 +184,11 @@ function getAuthHeaders(): Record<string, string> {
   }
 }
 
-// Determina si el usuario actual puede marcar una ficha como vista.
 function puedeMarcarVista(ficha: Ficha): boolean {
   if (!user.value || ficha.estado === 'eliminado') return false
   return user.value.role === 'admin' || ficha.usuario_id === user.value.id
 }
 
-// Consulta las fichas accesibles para el usuario autenticado.
 async function cargarFichas() {
   if (!token.value) return
 
@@ -132,7 +210,6 @@ async function cargarFichas() {
   }
 }
 
-// Marca una ficha como vista sin crear revisiones y sincroniza el estado en pantalla.
 async function marcarFichaComoVista(ficha: Ficha, silencioso = false) {
   if (!token.value || !puedeMarcarVista(ficha)) return
   if (!silencioso && hayOperacionActiva.value) return
@@ -150,20 +227,20 @@ async function marcarFichaComoVista(ficha: Ficha, silencioso = false) {
       headers: getAuthHeaders()
     })
 
-    // Actualiza el estado en memoria de forma inmediata para reflejar la lectura.
     fichas.value = fichas.value.map((item) =>
       item.id === ficha.id ? { ...item, estado: res.estado } : item
     )
 
     if (!silencioso) {
-      statusMsg.value = `Ficha #${ficha.id} marcada como vista (sin_cambios).`
+      statusMsg.value = `Ficha "${ficha.titulo}" marcada como vista (sin cambios).`
     }
   } catch (err: any) {
     if (!silencioso) {
       errorMsg.value =
-        err?.data?.statusMessage || err?.message || `Error al marcar como vista la ficha #${ficha.id}`
+        err?.data?.statusMessage ||
+        err?.message ||
+        `Error al marcar como vista la ficha "${ficha.titulo}"`
     }
-    // Cierra la sesión si el token ha caducado o no es válido.
     if (err?.statusCode === 401) {
       cerrarSesion()
     }
@@ -172,13 +249,11 @@ async function marcarFichaComoVista(ficha: Ficha, silencioso = false) {
   }
 }
 
-// Marca la ficha como vista al abrir su enlace externo sin bloquear la navegación.
 function manejarClickEnlace(ficha: Ficha) {
   if (ficha.estado !== 'con_cambios' || !puedeMarcarVista(ficha)) return
   void marcarFichaComoVista(ficha, true)
 }
 
-// Comprueba una ficha concreta y actualiza el listado con su estado más reciente.
 async function comprobarFicha(ficha: Ficha) {
   if (!token.value || hayOperacionActiva.value || ficha.estado === 'eliminado') return
 
@@ -192,7 +267,6 @@ async function comprobarFicha(ficha: Ficha) {
       headers: getAuthHeaders()
     })
 
-    // Registra el resultado individual en el panel de detalle para mantener un único visor.
     resultadosGlobal.value = [
       {
         fichaId: ficha.id,
@@ -204,18 +278,17 @@ async function comprobarFicha(ficha: Ficha) {
       }
     ]
 
-    // Recarga las fichas para reflejar el nuevo estado y la fecha de revisión.
     await cargarFichas()
 
     if (res.ok) {
       statusMsg.value =
-        `Ficha #${ficha.id} comprobada: estado ${res.estado} (${res.totalEnlaces} enlaces).`
+        `Ficha "${ficha.titulo}" comprobada: estado ${res.estado} (${res.totalEnlaces} enlaces).`
     } else {
-      errorMsg.value = res.error || `Error al comprobar la ficha #${ficha.id}.`
+      errorMsg.value = res.error || `Error al comprobar la ficha "${ficha.titulo}".`
     }
   } catch (err: any) {
-    errorMsg.value = err?.data?.statusMessage || err?.message || `Error al comprobar la ficha #${ficha.id}`
-    // Cierra la sesión si el token ha caducado o no es válido.
+    errorMsg.value =
+      err?.data?.statusMessage || err?.message || `Error al comprobar la ficha "${ficha.titulo}"`
     if (err?.statusCode === 401) {
       cerrarSesion()
     }
@@ -224,13 +297,11 @@ async function comprobarFicha(ficha: Ficha) {
   }
 }
 
-// Ejecuta la comprobación global en servidor, guarda el desglose y recarga el listado.
 async function comprobarGlobal() {
   if (!token.value || user.value?.role !== 'user' || hayOperacionActiva.value) return
 
   errorMsg.value = ''
   statusMsg.value = ''
-  // Limpia el desglose previo antes de lanzar un nuevo lote.
   resultadosGlobal.value = []
   comprobandoGlobal.value = true
 
@@ -240,17 +311,13 @@ async function comprobarGlobal() {
       headers: getAuthHeaders()
     })
 
-    // Guarda el detalle devuelto por el servidor para inspeccionar éxitos y errores.
     resultadosGlobal.value = res.resultados ?? []
-
-    // Recarga las fichas para reflejar estados y fechas persistidos en PostgreSQL.
     await cargarFichas()
 
     statusMsg.value =
       `Comprobación global finalizada: ${res.okCount} correctas, ${res.failCount} con error.`
   } catch (err: any) {
     errorMsg.value = err?.data?.statusMessage || err?.message || 'Error al comprobar las fichas'
-    // Cierra la sesión si el token ha caducado o no es válido.
     if (err?.statusCode === 401) {
       cerrarSesion()
     }
@@ -259,15 +326,24 @@ async function comprobarGlobal() {
   }
 }
 
-// Restablece los campos del formulario al modo de nueva ficha.
+function abrirNuevaFicha() {
+  statusMsg.value = ''
+  errorMsg.value = ''
+  editId.value = null
+  titulo.value = ''
+  url.value = ''
+  descripcion.value = ''
+  mostrarFormulario.value = true
+}
+
 function resetFormulario() {
   editId.value = null
   titulo.value = ''
   url.value = ''
   descripcion.value = ''
+  mostrarFormulario.value = false
 }
 
-// Carga los datos de una ficha en el formulario para editarla.
 function iniciarEdicion(ficha: Ficha) {
   statusMsg.value = ''
   errorMsg.value = ''
@@ -275,9 +351,9 @@ function iniciarEdicion(ficha: Ficha) {
   titulo.value = ficha.titulo
   url.value = ficha.url
   descripcion.value = ficha.descripcion || ''
+  mostrarFormulario.value = true
 }
 
-// Crea una ficha nueva (POST) o actualiza una existente (PUT).
 async function guardarFicha() {
   if (!token.value) return
 
@@ -286,6 +362,7 @@ async function guardarFicha() {
 
   try {
     if (editId.value !== null) {
+      const tituloActualizado = titulo.value.trim()
       await $fetch(`/api/v1/fichas/${editId.value}`, {
         method: 'PUT',
         headers: getAuthHeaders(),
@@ -295,7 +372,7 @@ async function guardarFicha() {
           descripcion: descripcion.value || null
         }
       })
-      statusMsg.value = `Ficha #${editId.value} actualizada correctamente.`
+      statusMsg.value = `Ficha "${tituloActualizado}" actualizada correctamente.`
     } else {
       await $fetch('/api/v1/fichas', {
         method: 'POST',
@@ -313,30 +390,27 @@ async function guardarFicha() {
     await cargarFichas()
   } catch (err: any) {
     errorMsg.value = err?.data?.statusMessage || err?.message || 'Error al guardar la ficha'
-    // Cierra la sesión si el token ha caducado o no es válido.
     if (err?.statusCode === 401) {
       cerrarSesion()
     }
   }
 }
 
-// Abre la confirmación de borrado para una ficha.
 function solicitarBorrado(ficha: Ficha) {
   statusMsg.value = ''
   errorMsg.value = ''
   fichaAEliminar.value = ficha
 }
 
-// Cancela la eliminación y cierra el cuadro de confirmación.
 function cancelarBorrado() {
   fichaAEliminar.value = null
 }
 
-// Ejecuta el borrado lógico (DELETE -> estado: 'eliminado') tras confirmar.
 async function confirmarBorrado() {
   if (!token.value || !fichaAEliminar.value) return
 
-  const id = fichaAEliminar.value.id
+  const fichaObjetivo = fichaAEliminar.value
+  const id = fichaObjetivo.id
   errorMsg.value = ''
   statusMsg.value = ''
 
@@ -345,7 +419,7 @@ async function confirmarBorrado() {
       method: 'DELETE',
       headers: getAuthHeaders()
     })
-    statusMsg.value = `Ficha #${id} eliminada.`
+    statusMsg.value = `Ficha "${fichaObjetivo.titulo}" eliminada.`
     if (editId.value === id) {
       resetFormulario()
     }
@@ -353,7 +427,6 @@ async function confirmarBorrado() {
     await cargarFichas()
   } catch (err: any) {
     errorMsg.value = err?.data?.statusMessage || err?.message || 'Error al eliminar la ficha'
-    // Cierra la sesión si el token ha caducado o no es válido.
     if (err?.statusCode === 401) {
       fichaAEliminar.value = null
       cerrarSesion()
@@ -361,26 +434,22 @@ async function confirmarBorrado() {
   }
 }
 
-// Limpia el token y los datos de sesión en el navegador.
 function cerrarSesion() {
   localStorage.removeItem('token')
   localStorage.removeItem('user')
   token.value = null
   user.value = null
   fichas.value = []
-  // Borra el desglose de comprobaciones al cerrar sesión.
   resultadosGlobal.value = []
-  // Restablece los indicadores de operación al cerrar sesión.
   comprobandoGlobal.value = false
   comprobandoId.value = null
   marcandoVistaId.value = null
-  // Notifica a la cabecera que la sesión se ha cerrado.
+  mostrarFormulario.value = false
   if (import.meta.client) {
     window.dispatchEvent(new Event('auth-changed'))
   }
 }
 
-// Recupera la sesión guardada al cargar la vista en cliente.
 onMounted(() => {
   const savedToken = localStorage.getItem('token')
   const savedUser = localStorage.getItem('user')
@@ -400,164 +469,462 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
-    <h1>Gestión de fichas de seguimiento</h1>
-
-    <!-- Muestra el enlace de acceso si no hay sesión iniciada. -->
-    <div v-if="!token">
-      <p>No has iniciado sesión.</p>
-      <p><NuxtLink to="/login">Ir a iniciar sesión o registrarse</NuxtLink></p>
+  <div class="max-w-7xl w-full mx-auto px-4 sm:px-8 py-8 flex-1">
+    <!-- Sin sesión iniciada -->
+    <div
+      v-if="!token"
+      class="max-w-md mx-auto mt-10 bg-white rounded-2xl border border-gray-100 shadow-[0_10px_30px_rgba(15,23,42,0.06)] p-8 text-center"
+    >
+      <h1 class="text-2xl font-bold text-[#0F172A]">Gestión de fichas de seguimiento</h1>
+      <p class="mt-2 text-sm text-gray-500">No has iniciado sesión.</p>
+      <NuxtLink
+        to="/login"
+        class="mt-6 inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-[#1E63F0] hover:bg-[#1552D1] text-white text-sm font-semibold transition-colors"
+      >
+        Ir a iniciar sesión o registrarse
+      </NuxtLink>
     </div>
 
-    <!-- Muestra la gestión de fichas si el usuario está autenticado. -->
+    <!-- Vista de formulario (alta / edición) -->
+    <section v-else-if="mostrarFormulario" class="max-w-2xl mx-auto">
+      <button
+        type="button"
+        class="text-sm font-medium text-[#1E63F0] hover:underline mb-4 inline-flex items-center gap-1 cursor-pointer"
+        @click="resetFormulario"
+      >
+        ← Volver a mis fichas
+      </button>
+
+      <h1 class="text-3xl font-bold tracking-tight text-[#0F172A] mb-6">
+        {{ editId !== null ? `Editar ficha: ${titulo || 'sin título'}` : 'Ficha de seguimiento' }}
+      </h1>
+
+      <div class="bg-white rounded-2xl border border-gray-100 shadow-[0_10px_30px_rgba(15,23,42,0.06)] p-6 sm:p-9">
+        <form class="space-y-5" @submit.prevent="guardarFicha">
+          <div>
+            <label for="ficha-titulo" class="block text-sm font-medium text-gray-700 mb-1.5">
+              Título <span class="text-red-500">*</span>
+            </label>
+            <input
+              id="ficha-titulo"
+              v-model="titulo"
+              type="text"
+              required
+              placeholder="Ej. DGA - Técnico en informática"
+              class="w-full px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1E63F0]/20 focus:border-[#1E63F0]"
+            >
+          </div>
+
+          <div>
+            <label for="ficha-url" class="block text-sm font-medium text-gray-700 mb-1.5">
+              URL <span class="text-red-500">*</span>
+            </label>
+            <input
+              id="ficha-url"
+              v-model="url"
+              type="url"
+              required
+              placeholder="https://www.ejemplo.es/convocatoria"
+              class="w-full px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1E63F0]/20 focus:border-[#1E63F0]"
+            >
+          </div>
+
+          <div>
+            <label for="ficha-descripcion" class="block text-sm font-medium text-gray-700 mb-1.5">
+              Descripción
+            </label>
+            <textarea
+              id="ficha-descripcion"
+              v-model="descripcion"
+              rows="4"
+              placeholder="Describe la convocatoria y lo que quieres seguir."
+              class="w-full px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1E63F0]/20 focus:border-[#1E63F0]"
+            />
+          </div>
+
+          <p
+            v-if="errorMsg"
+            role="alert"
+            class="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5"
+          >
+            {{ errorMsg }}
+          </p>
+
+          <div class="flex items-center justify-end gap-3 pt-2">
+            <button
+              type="button"
+              :disabled="hayOperacionActiva"
+              class="px-5 py-2.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-sm font-medium text-gray-700 transition-colors cursor-pointer"
+              @click="resetFormulario"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              :disabled="hayOperacionActiva"
+              class="px-5 py-2.5 rounded-lg bg-[#1E63F0] hover:bg-[#1552D1] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+            >
+              {{ editId !== null ? 'Guardar cambios' : 'Guardar ficha' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- Listado principal de fichas -->
     <div v-else>
-      <p>
-        Sesión iniciada como:
-        <strong>{{ user ? `${user.nombre} ${user.apellido_1} (${user.email}) [${user.role}]` : 'Usuario autenticado' }}</strong>
-        <button type="button" :disabled="hayOperacionActiva" @click="cerrarSesion">Cerrar sesión</button>
+      <!-- Cabecera de página y acciones principales -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <div>
+          <h1 class="text-2xl sm:text-[32px] font-bold tracking-tight text-[#0F172A]">
+            {{ esAdmin ? 'Supervisión de Fichas' : 'Mis Fichas de Seguimiento' }}
+          </h1>
+          <p v-if="esAdmin" class="text-xs text-gray-500 mt-1">
+            Vista de administrador: acceso global a fichas de usuarios y registros eliminados.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <button
+            v-if="!esAdmin"
+            type="button"
+            :disabled="loading || hayOperacionActiva || fichas.length === 0"
+            class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#1E63F0] hover:bg-[#1552D1] disabled:opacity-50 text-white text-sm font-semibold transition-colors cursor-pointer"
+            @click="comprobarGlobal"
+          >
+            <span>{{ comprobandoGlobal ? 'Comprobando...' : 'Comprobar fichas' }}</span>
+          </button>
+
+          <button
+            type="button"
+            :disabled="loading || hayOperacionActiva"
+            class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#1E63F0] hover:bg-[#1552D1] disabled:opacity-50 text-white text-sm font-semibold transition-colors cursor-pointer"
+            @click="abrirNuevaFicha"
+          >
+            <span>+ Añadir nueva ficha</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Pestañas de filtro y última revisión -->
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-6">
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer"
+            :class="
+              filtroActivo === 'todas'
+                ? 'bg-white text-gray-900 border border-gray-200 shadow-xs'
+                : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
+            "
+            @click="filtroActivo = 'todas'"
+          >
+            <span>Todas</span>
+            <span class="px-1.5 py-0.5 text-xs rounded bg-gray-100 text-gray-700">{{ contadores.todas }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer"
+            :class="
+              filtroActivo === 'con_cambios'
+                ? 'bg-white text-gray-900 border border-gray-200 shadow-xs'
+                : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
+            "
+            @click="filtroActivo = 'con_cambios'"
+          >
+            <span>Con cambios</span>
+            <span class="px-1.5 py-0.5 text-xs rounded bg-emerald-50 text-emerald-700">{{ contadores.con_cambios }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer"
+            :class="
+              filtroActivo === 'sin_cambios'
+                ? 'bg-white text-gray-900 border border-gray-200 shadow-xs'
+                : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
+            "
+            @click="filtroActivo = 'sin_cambios'"
+          >
+            <span>Sin cambios</span>
+            <span class="px-1.5 py-0.5 text-xs rounded bg-gray-100 text-gray-700">{{ contadores.sin_cambios }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer"
+            :class="
+              filtroActivo === 'error'
+                ? 'bg-white text-gray-900 border border-gray-200 shadow-xs'
+                : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
+            "
+            @click="filtroActivo = 'error'"
+          >
+            <span>Errores</span>
+            <span class="px-1.5 py-0.5 text-xs rounded bg-red-50 text-red-700">{{ contadores.error }}</span>
+          </button>
+
+          <button
+            v-if="esAdmin"
+            type="button"
+            class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer"
+            :class="
+              filtroActivo === 'eliminado'
+                ? 'bg-white text-gray-900 border border-gray-200 shadow-xs'
+                : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
+            "
+            @click="filtroActivo = 'eliminado'"
+          >
+            <span>Eliminadas</span>
+            <span class="px-1.5 py-0.5 text-xs rounded bg-amber-50 text-amber-800">{{ contadores.eliminado }}</span>
+          </button>
+        </div>
+
+        <p class="text-xs text-gray-500">
+          Última revisión: {{ ultimaRevisionTexto }}
+        </p>
+      </div>
+
+      <!-- Mensajes de estado y error -->
+      <p
+        v-if="statusMsg"
+        role="status"
+        class="mb-4 text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-2.5"
+      >
+        {{ statusMsg }}
+      </p>
+      <p
+        v-if="errorMsg"
+        role="alert"
+        class="mb-4 text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-4 py-2.5"
+      >
+        {{ errorMsg }}
       </p>
 
-      <hr>
-
-      <!-- Muestra el formulario de alta o edición de fichas. -->
-      <section>
-        <h2>{{ editId !== null ? `Editar ficha #${editId}` : 'Nueva ficha' }}</h2>
-        <form @submit.prevent="guardarFicha">
-          <div>
-            <label for="ficha-titulo">Título*:</label><br>
-            <input id="ficha-titulo" v-model="titulo" type="text" required>
-          </div>
-          <br>
-          <div>
-            <label for="ficha-url">URL de la convocatoria* (http:// o https://):</label><br>
-            <input id="ficha-url" v-model="url" type="url" required>
-          </div>
-          <br>
-          <div>
-            <label for="ficha-descripcion">Descripción:</label><br>
-            <textarea id="ficha-descripcion" v-model="descripcion" rows="3" cols="40" />
-          </div>
-          <br>
-          <button type="submit" :disabled="hayOperacionActiva">
-            {{ editId !== null ? 'Guardar cambios' : 'Crear ficha' }}
+      <!-- Para DESARROLLO - Detalle de última comprobación oculto en interfaz final.
+           Descomentar si se necesita depurar el diff (+anadidos / -eliminados) de cada ficha.
+      <section
+        v-if="resultadosGlobal.length > 0"
+        class="mb-6 bg-white rounded-xl border border-gray-200 p-4"
+      >
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <h2 class="text-sm font-semibold text-gray-900">Detalle de la última comprobación</h2>
+          <button
+            type="button"
+            class="text-xs font-medium text-[#1E63F0] hover:underline cursor-pointer"
+            @click="resultadosGlobal = []"
+          >
+            Ocultar detalle
           </button>
-          <button v-if="editId !== null" type="button" :disabled="hayOperacionActiva" @click="resetFormulario">
-            Cancelar edición
-          </button>
-        </form>
-      </section>
-
-      <p v-if="statusMsg" style="color: green;">{{ statusMsg }}</p>
-      <p v-if="errorMsg" style="color: red;">{{ errorMsg }}</p>
-
-      <!-- Muestra el desglose detallado de la última comprobación individual o global. -->
-      <section v-if="resultadosGlobal.length > 0" style="border: 1px solid #ccc; padding: 10px; margin: 12px 0;">
-        <h3>Detalle de la última comprobación</h3>
-        <button type="button" @click="resultadosGlobal = []">Ocultar detalle</button>
-        <ul>
+        </div>
+        <ul class="space-y-1 text-sm text-gray-700">
           <li v-for="item in resultadosGlobal" :key="item.fichaId">
-            <strong>#{{ item.fichaId }} - {{ item.titulo }}</strong>:
+            <strong>{{ item.titulo }}</strong>:
             <span>{{ item.ok ? 'OK' : 'ERROR' }}</span>
             <span> (estado: {{ item.estado }})</span>
             <span v-if="item.cambios">
               — +{{ item.cambios.anadidos.length }} / -{{ item.cambios.eliminados.length }} enlaces
             </span>
-            <span v-if="item.error" style="color: red;"> — {{ item.error }}</span>
+            <span v-if="item.error" class="text-red-600"> — {{ item.error }}</span>
           </li>
         </ul>
       </section>
+      -->
 
-      <hr>
-
-      <!-- Muestra el diálogo de confirmación antes del borrado lógico. -->
-      <div v-if="fichaAEliminar" role="dialog" aria-modal="true" style="border: 2px solid red; padding: 12px; margin-bottom: 16px;">
-        <p><strong>La ficha va a ser eliminada, ¿desea continuar?</strong></p>
-        <p>Ficha seleccionada: {{ fichaAEliminar.titulo }}</p>
-        <button type="button" @click="confirmarBorrado">Sí, eliminar</button>
-        <button type="button" @click="cancelarBorrado">Cancelar</button>
+      <!-- Estado de carga o vacío -->
+      <div v-if="loading" class="bg-white rounded-xl border border-gray-200 p-8 text-center text-sm text-gray-500">
+        Cargando fichas...
       </div>
 
-      <!-- Muestra la tabla de fichas registradas. -->
-      <section>
-        <h2>Listado de fichas</h2>
-        <button type="button" :disabled="loading || hayOperacionActiva" @click="cargarFichas">
-          {{ loading ? 'Cargando...' : 'Recargar listado' }}
-        </button>
+      <div
+        v-else-if="fichasFiltradas.length === 0"
+        class="bg-white rounded-xl border border-gray-200 p-8 text-center text-sm text-gray-500"
+      >
+        No hay fichas en este filtro.
+      </div>
 
-        <!-- Muestra la comprobación global solo para el rol user. -->
-        <button
-          v-if="user?.role === 'user'"
-          type="button"
-          :disabled="loading || hayOperacionActiva || fichas.length === 0"
-          @click="comprobarGlobal"
+      <!-- Tarjetas de fichas -->
+      <div v-else class="space-y-4">
+        <article
+          v-for="ficha in fichasFiltradas"
+          :key="ficha.id"
+          class="bg-white rounded-xl border border-gray-200/90 shadow-[0_2px_10px_rgba(15,23,42,0.03)] px-6 py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
         >
-          {{ comprobandoGlobal ? 'Comprobando todas...' : 'Comprobar todas' }}
-        </button>
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-2.5 mb-2">
+              <!-- Píldora de estado -->
+              <span
+                class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium"
+                :class="{
+                  'bg-emerald-50 text-emerald-700': ficha.estado === 'con_cambios',
+                  'bg-gray-100 text-gray-700': ficha.estado === 'sin_cambios',
+                  'bg-red-50 text-red-700': ficha.estado === 'error',
+                  'bg-amber-50 text-amber-800': ficha.estado === 'eliminado'
+                }"
+              >
+                <span
+                  class="w-1.5 h-1.5 rounded-full"
+                  :class="{
+                    'bg-emerald-500': ficha.estado === 'con_cambios',
+                    'bg-gray-500': ficha.estado === 'sin_cambios',
+                    'bg-red-500': ficha.estado === 'error',
+                    'bg-amber-500': ficha.estado === 'eliminado'
+                  }"
+                />
+                {{
+                  ficha.estado === 'con_cambios'
+                    ? 'Con cambios'
+                    : ficha.estado === 'sin_cambios'
+                      ? 'Sin cambios'
+                      : ficha.estado === 'error'
+                        ? 'Error'
+                        : 'Eliminada'
+                }}
+              </span>
 
-        <p v-if="!loading && fichas.length === 0">No hay fichas registradas todavía.</p>
+              <span v-if="esAdmin" class="text-xs text-gray-400">
+                Usuario ID: {{ ficha.usuario_id }}
+                <template v-if="ficha.usuario">
+                  · {{ [ficha.usuario.nombre, ficha.usuario.apellido_1].filter(Boolean).join(' ') }}
+                  <span v-if="ficha.usuario.email">({{ ficha.usuario.email }})</span>
+                </template>
+                <template v-else-if="ficha.usuario_nombre">
+                  · {{ ficha.usuario_nombre }}
+                </template>
+                <template v-else-if="ficha.estado === 'eliminado'">
+                  · Usuario no disponible
+                </template>
+              </span>
+            </div>
 
-        <table v-else border="1" cellpadding="6" cellspacing="0">
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Título</th>
-              <th>URL</th>
-              <th>Descripción</th>
-              <th>Estado</th>
-              <th>Última revisión</th>
-              <th>Usuario ID</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="ficha in fichas" :key="ficha.id">
-              <td>{{ ficha.id }}</td>
-              <td>{{ ficha.titulo }}</td>
-              <td>
-                <a
-                  :href="ficha.url"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  @click="manejarClickEnlace(ficha)"
-                >
-                  {{ ficha.url }}
-                </a>
-              </td>
-              <td>{{ ficha.descripcion || '-' }}</td>
-              <td>{{ ficha.estado }}</td>
-              <td>{{ ficha.last_checked_at || 'Pendiente' }}</td>
-              <td>{{ ficha.usuario_id }}</td>
-              <td>
-                <button
-                  v-if="ficha.estado !== 'eliminado'"
-                  type="button"
-                  :disabled="hayOperacionActiva"
-                  @click="comprobarFicha(ficha)"
-                >
-                  {{ comprobandoId === ficha.id ? 'Comprobando...' : 'Comprobar' }}
-                </button>
-                <button
-                  v-if="puedeMarcarVista(ficha) && ficha.estado === 'con_cambios'"
-                  type="button"
-                  :disabled="hayOperacionActiva"
-                  @click="marcarFichaComoVista(ficha)"
-                >
-                  {{ marcandoVistaId === ficha.id ? 'Marcando...' : 'Visto' }}
-                </button>
-                <button type="button" :disabled="hayOperacionActiva" @click="iniciarEdicion(ficha)">Editar</button>
-                <button
-                  v-if="ficha.estado !== 'eliminado'"
-                  type="button"
-                  :disabled="hayOperacionActiva"
-                  @click="solicitarBorrado(ficha)"
-                >
-                  Eliminar
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
+            <h2 class="text-lg font-bold text-[#0F172A] leading-snug">
+              {{ ficha.titulo }}
+            </h2>
+
+            <a
+              :href="ficha.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="mt-1 block text-sm text-[#1E63F0] hover:underline break-all"
+              @click="manejarClickEnlace(ficha)"
+            >
+              {{ ficha.url }}
+            </a>
+
+            <p v-if="ficha.descripcion" class="mt-2 text-sm text-gray-500">
+              {{ ficha.descripcion }}
+            </p>
+          </div>
+
+          <!-- Fecha y acciones -->
+          <div class="flex flex-col sm:flex-row lg:flex-col items-start sm:items-center lg:items-end justify-between gap-3 shrink-0">
+            <span class="text-xs text-gray-400">
+              {{
+                ficha.estado === 'eliminado'
+                  ? 'Comprobación no disponible'
+                  : ficha.estado === 'error'
+                    ? `Último intento ${formatearFechaCorta(ficha.last_checked_at)}`
+                    : ficha.last_checked_at
+                      ? `Comprobada ${formatearFechaCorta(ficha.last_checked_at)}`
+                      : 'Pendiente de revisar'
+              }}
+            </span>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                v-if="puedeMarcarVista(ficha) && ficha.estado === 'con_cambios'"
+                type="button"
+                :disabled="hayOperacionActiva"
+                class="px-3.5 py-2 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-sm font-medium transition-colors cursor-pointer"
+                @click="marcarFichaComoVista(ficha)"
+              >
+                {{ marcandoVistaId === ficha.id ? 'Marcando...' : 'Visto' }}
+              </button>
+
+              <button
+                v-if="ficha.estado !== 'eliminado'"
+                type="button"
+                :disabled="hayOperacionActiva"
+                class="px-3.5 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-sm font-medium transition-colors cursor-pointer"
+                @click="comprobarFicha(ficha)"
+              >
+                {{ comprobandoId === ficha.id ? 'Comprobando...' : 'Comprobar' }}
+              </button>
+
+              <button
+                type="button"
+                :disabled="hayOperacionActiva"
+                class="px-3.5 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-sm font-medium transition-colors cursor-pointer"
+                @click="iniciarEdicion(ficha)"
+              >
+                Editar
+              </button>
+
+              <button
+                v-if="ficha.estado !== 'eliminado'"
+                type="button"
+                :disabled="hayOperacionActiva"
+                class="px-3.5 py-2 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-600 text-sm font-medium transition-colors cursor-pointer"
+                @click="solicitarBorrado(ficha)"
+              >
+                Borrar
+              </button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+
+    <!-- Modal centrado de confirmación de borrado lógico -->
+    <div
+      v-if="fichaAEliminar"
+      role="dialog"
+      aria-modal="true"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4"
+    >
+      <div class="w-full max-w-md bg-white rounded-2xl border border-gray-200 shadow-2xl p-6 sm:p-7">
+        <div class="flex items-start justify-between gap-4 mb-4">
+          <div class="w-10 h-10 rounded-lg bg-red-50 text-red-600 flex items-center justify-center font-bold">
+            !
+          </div>
+          <button
+            type="button"
+            class="text-gray-400 hover:text-gray-600 text-lg leading-none cursor-pointer"
+            aria-label="Cerrar modal"
+            @click="cancelarBorrado"
+          >
+            ×
+          </button>
+        </div>
+
+        <h2 class="text-xl font-bold text-[#0F172A]">¿Confirmar eliminación?</h2>
+        <p class="mt-1 text-sm text-gray-500">La ficha va a ser eliminada, ¿desea continuar?</p>
+
+        <div class="mt-4 rounded-xl bg-gray-50 border border-gray-200/80 p-3.5">
+          <p class="text-sm font-semibold text-gray-900">{{ fichaAEliminar.titulo }}</p>
+          <p class="mt-1 text-xs text-[#1E63F0] break-all">{{ fichaAEliminar.url }}</p>
+        </div>
+
+        <p class="mt-3 text-xs text-gray-400">Esta acción no se puede deshacer.</p>
+
+        <div class="mt-6 flex items-center justify-end gap-3">
+          <button
+            type="button"
+            class="px-4 py-2 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-sm font-medium text-gray-700 cursor-pointer"
+            @click="cancelarBorrado"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            class="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer"
+            @click="confirmarBorrado"
+          >
+            Eliminar ficha
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 </template>
