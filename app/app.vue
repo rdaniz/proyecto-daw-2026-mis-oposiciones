@@ -84,26 +84,30 @@ watch(() => route.fullPath, () => {
 </script>
 
 <template>
-  <div class="min-h-screen flex flex-col bg-[#F5F6F8] text-[#111827] font-sans antialiased">
+  <div class="min-h-screen flex flex-col bg-[#F5F6F8] text-[#111827] font-sans antialiased overflow-x-clip">
     <!-- Cabecera mínima para pantallas de autenticación -->
-    <header v-if="esRutaAuth" class="w-full px-6 sm:px-10 py-6">
+    <header v-if="esRutaAuth" class="w-full px-4 sm:px-10 py-5 sm:py-6">
       <NuxtLink to="/" class="inline-flex items-center gap-3 group">
-        <img src="/logo.svg" alt="MisOposiciones" class="h-8 w-auto">
+        <img src="/logo.svg" alt="MisOposiciones" class="h-7 sm:h-8 w-auto max-w-[180px] sm:max-w-none object-contain object-left">
       </NuxtLink>
     </header>
 
     <!-- Cabecera completa para el resto de la aplicación -->
     <header v-else class="w-full bg-white border-b border-gray-200 sticky top-0 z-30">
-      <div class="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
-        <div class="flex items-center gap-10 h-full">
-          <NuxtLink to="/" class="inline-flex items-center gap-3 shrink-0">
-            <img src="/logo.svg" alt="MisOposiciones" class="h-8 w-auto">
+      <div class="max-w-7xl mx-auto px-3 sm:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4 min-w-0">
+        <div class="flex items-center gap-3 sm:gap-10 h-full min-w-0">
+          <NuxtLink to="/" class="inline-flex items-center shrink-0">
+            <img
+              src="/logo.svg"
+              alt="MisOposiciones"
+              class="h-7 sm:h-8 w-auto max-w-[120px] sm:max-w-none object-contain object-left"
+            >
           </NuxtLink>
 
-          <nav class="flex items-center gap-6 h-full">
+          <nav class="flex items-center gap-3 sm:gap-6 h-full shrink-0">
             <NuxtLink
               to="/"
-              class="inline-flex items-center h-full text-sm font-semibold border-b-2 transition-colors"
+              class="inline-flex items-center h-full text-xs sm:text-sm font-semibold border-b-2 whitespace-nowrap transition-colors"
               :class="
                 route.path === '/'
                   ? 'border-[#1E63F0] text-[#1E63F0]'
@@ -116,31 +120,31 @@ watch(() => route.fullPath, () => {
         </div>
 
         <!-- Enlaces de acceso cuando no hay sesión activa -->
-        <div v-if="!estaAutenticado" class="flex items-center gap-4">
+        <div v-if="!estaAutenticado" class="flex items-center gap-2 sm:gap-4 shrink-0">
           <NuxtLink
             to="/login"
-            class="text-sm font-medium text-gray-700 hover:text-[#1E63F0] transition-colors"
+            class="text-xs sm:text-sm font-medium text-gray-700 hover:text-[#1E63F0] whitespace-nowrap transition-colors"
           >
             Iniciar sesión
           </NuxtLink>
           <NuxtLink
             to="/registro"
-            class="px-4 py-2 rounded-lg bg-[#1E63F0] hover:bg-[#1552D1] text-white text-sm font-semibold transition-colors"
+            class="px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-[#1E63F0] hover:bg-[#1552D1] text-white text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors"
           >
             Registrarse
           </NuxtLink>
         </div>
 
         <!-- Menú desplegable de usuario cuando hay sesión activa -->
-        <div v-else ref="menuContainerRef" class="relative pl-5 border-l border-gray-200">
+        <div v-else ref="menuContainerRef" class="relative pl-2 sm:pl-5 border-l border-gray-200 shrink-0">
           <button
             type="button"
-            class="flex items-center gap-2 text-sm font-medium text-gray-700 hover:text-gray-900 py-1.5 px-2 rounded-lg hover:bg-gray-50 transition-colors"
+            class="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-medium text-gray-700 hover:text-gray-900 py-1.5 px-1.5 sm:px-2 rounded-lg hover:bg-gray-50 transition-colors"
             @click="toggleMenu"
           >
-            <span>Hola, {{ usuario?.nombre || 'Usuario' }}</span>
+            <span class="truncate max-w-[100px] sm:max-w-none">Hola, {{ usuario?.nombre || 'Usuario' }}</span>
             <svg
-              class="w-4 h-4 text-gray-500 transition-transform"
+              class="w-4 h-4 text-gray-500 shrink-0 transition-transform"
               :class="{ 'rotate-180': menuAbierto }"
               fill="none"
               viewBox="0 0 24 24"
@@ -182,19 +186,19 @@ watch(() => route.fullPath, () => {
     </header>
 
     <!-- Contenido de la página activa -->
-    <main class="flex-1 flex flex-col">
+    <main class="flex-1 flex flex-col min-w-0">
       <NuxtPage />
     </main>
 
     <!-- Pie de página común -->
-    <footer class="w-full py-6 px-6 sm:px-10 text-xs text-gray-400">
+    <footer class="w-full py-6 px-4 sm:px-10 text-xs text-gray-400">
       <div class="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <p>Proyecto DAW - Curso 2026-2027</p>
           <p class="italic">Aplicación web de monitorización y alertas de convocatorias de oposiciones</p>
         </div>
         <div class="inline-flex items-center gap-1.5 text-gray-500">
-          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+          <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
             <path
               stroke-linecap="round"
               stroke-linejoin="round"
