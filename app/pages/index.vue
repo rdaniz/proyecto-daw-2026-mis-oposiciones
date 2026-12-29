@@ -783,14 +783,17 @@ onMounted(() => {
                 }}
               </span>
 
+              <!-- Mostrar identificador y propietario de la ficha en la vista de administración -->
               <span v-if="esAdmin" class="text-xs text-gray-400">
                 Usuario ID: {{ ficha.usuario_id }}
-                <template v-if="ficha.usuario">
-                  · {{ [ficha.usuario.nombre, ficha.usuario.apellido_1].filter(Boolean).join(' ') }}
-                  <span v-if="ficha.usuario.email">({{ ficha.usuario.email }})</span>
-                </template>
-                <template v-else-if="ficha.usuario_nombre">
-                  · {{ ficha.usuario_nombre }}
+                <template v-if="obtenerNombreUsuarioFicha(ficha)">
+                  · {{ obtenerNombreUsuarioFicha(ficha) }}
+                  <!-- Evitar repetir el correo si ya se usó como respaldo del nombre -->
+                  <span
+                    v-if="ficha.usuario?.email && obtenerNombreUsuarioFicha(ficha) !== ficha.usuario.email"
+                  >
+                    ({{ ficha.usuario.email }})
+                  </span>
                 </template>
                 <template v-else-if="ficha.estado === 'eliminado'">
                   · Usuario no disponible
